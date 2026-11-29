@@ -1,24 +1,27 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { myPersonId, myRoles } from "@/lib/me";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminHomePage() {
   const supabase = await createClient();
 
-  // First sign-in: attach this login to the member record with the same email.
-  const { data: personId } = await supabase.rpc("link_my_account");
+  // Who is signed in, their roles (shared with the top bar), and the waiting applications, all asked at once.
+  const [personId, roles, { data: seesLogins }, { data: pending }] = await Promise.all([
+    myPersonId(),
+    myRoles(),
+    supabase.rpc("can_view_login_activity"),
+    supabase.rpc("pending_applications"),
+  ]);
 
   // An unmatched login is explained on Home.
   if (!personId) redirect("/");
 
-  const [{ data: isAdmin }, { data: isFinance }, { data: seesLogins }] = await Promise.all([
-    supabase.rpc("has_role", { r: "admin" }),
-    supabase.rpc("has_role", { r: "finance" }),
-    supabase.rpc("can_view_login_activity"),
-  ]);
+  const isAdmin = roles.admin;
+  const isFinance = roles.finance;
   // This Admin page is for admin and finance logins; members go back to Home.
   if (!isAdmin && !isFinance) redirect("/");
-  const waiting = ((await supabase.rpc("pending_applications")).data ?? []).length;
+  const waiting = (pending ?? []).length;
 
   return (
     <div className="space-y-6">
