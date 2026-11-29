@@ -1426,6 +1426,22 @@ do $$ begin
   assert (select device from login_activity where method = 'code') = 'iPhone · Safari', 'device kept';
 end $$;
 select pg_temp.expect_error($q$delete from login_activity$q$, 'permission denied');
+-- Dave (a viewer) is emailed when someone else signs in, but not about his own sign-ins.
+do $$ begin
+  assert (select count(*) from record_sign_in('code')) = 0, 'no email about your own sign-in';
+end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+set request.jwt.claims = '{"email": "a@example.com"}';
+do $$ declare r record; begin
+  select * into r from record_sign_in('link');
+  assert r.notify_email = 'd@example.com' and r.signed_in_name = 'Alice Lead', 'Dave told Alice signed in';
+end $$;
+reset role;
+update login_activity_viewers set email_on_sign_in = false;
+set role authenticated;
+do $$ begin
+  assert (select count(*) from record_sign_in('code')) = 0, 'no email once switched off';
+end $$;
 reset role;
 reset request.jwt.claim.sub;
 reset request.jwt.claims;
