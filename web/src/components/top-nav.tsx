@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 // The top bar links. The page you're on is shown bold and underlined.
@@ -31,6 +31,7 @@ export function TopNav({ showAdmin }: { showAdmin: boolean }) {
         }
       >
         {l.label}
+        <Pending />
       </Link>
     );
   };
@@ -44,5 +45,17 @@ export function TopNav({ showAdmin }: { showAdmin: boolean }) {
         </button>
       </form>
     </>
+  );
+}
+
+// A small spinner beside the link you just tapped, shown while the next page loads, so the app never looks frozen.
+function Pending() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="ml-1.5 inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-300 border-t-sky-800 align-middle"
+    />
   );
 }

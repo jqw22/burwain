@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TopNav } from "@/components/top-nav";
+import { myRoles } from "@/lib/me";
 import { createClient } from "@/lib/supabase/server";
 import "./globals.css";
 
@@ -12,19 +13,15 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // Visitors who aren't logged in (on the Join or login pages) only see a Log in link.
   const supabase = await createClient();
+  // The club logo from the email Templates page, shown at the left of the top bar if one has been uploaded.
+  // Asked for at the same time as the login check, to save a round trip to the database.
+  const logoQuery = supabase.rpc("club_logo_id").then((r) => r);
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims);
   // The Admin link is only for admin and finance logins (superadmins pass every role check).
-  let showAdmin = false;
-  if (signedIn) {
-    const [{ data: isAdmin }, { data: isFinance }] = await Promise.all([
-      supabase.rpc("has_role", { r: "admin" }),
-      supabase.rpc("has_role", { r: "finance" }),
-    ]);
-    showAdmin = Boolean(isAdmin || isFinance);
-  }
-  // The club logo from the email Templates page, shown at the left of the top bar if one has been uploaded.
-  const { data: logoId } = await supabase.rpc("club_logo_id");
+  // The page itself usually needs the same answer, so it is shared with it (see myRoles).
+  const [roles, { data: logoId }] = await Promise.all([signedIn ? myRoles() : null, logoQuery]);
+  const showAdmin = Boolean(roles && (roles.admin || roles.finance));
   const logo = typeof logoId === "string" ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={`/email-images/${logoId}`} alt="Burwain" className="-my-2 h-10 w-auto" />

@@ -3,6 +3,7 @@ import { Card } from "@/components/fields";
 import { shortDate, startTime, typeInfo, type CalendarEvent } from "@/lib/calendar";
 import type { NewsPost } from "@/lib/news";
 import { ukToday } from "@/lib/quote";
+import { myPersonId, myRoles } from "@/lib/me";
 import { createClient } from "@/lib/supabase/server";
 import { addPostLink, NewsList } from "./news/news-list";
 
@@ -15,7 +16,8 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
   const supabase = await createClient();
 
   // First sign-in: attach this login to the member record with the same email.
-  const { data: personId } = await supabase.rpc("link_my_account");
+  // Asked together with the role check (which the top bar shares) to save a round trip to the database.
+  const [personId, roles] = await Promise.all([myPersonId(), myRoles()]);
 
   if (!personId) {
     return (
@@ -29,9 +31,9 @@ export default async function HomePage({ searchParams }: PageProps<"/">) {
     );
   }
 
-  const [{ data: me }, { data: isAdmin }, { data: posts, count }, { data: eventData }] = await Promise.all([
+  const isAdmin = roles.admin;
+  const [{ data: me }, { data: posts, count }, { data: eventData }] = await Promise.all([
     supabase.from("people").select("first_name").eq("id", personId).single(),
-    supabase.rpc("has_role", { r: "admin" }),
     supabase
       .from("news_posts")
       .select("id, title, body, pinned, created_at, updated_at", { count: "exact" })
