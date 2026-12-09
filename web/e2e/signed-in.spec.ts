@@ -1265,6 +1265,9 @@ test("a superadmin sees who signed in and when on Login activity; admins can't",
   const ctx2 = await browser.newContext({ baseURL: "http://localhost:3100", locale: "en-GB", timezoneId: "Europe/London" });
   const p2 = await ctx2.newPage();
   await signIn(p2, otherSuper);
+  // Lou (on the viewers list) is emailed about Sue's sign-in; Lou wasn't emailed about their own.
+  await expect.poll(() => mailbox.filter((m) => m.to.includes(superEmail)).map((m) => m.subject)).toEqual([`Sign-in: Sue Other${run}`]);
+  expect(mailbox.find((m) => m.to.includes(superEmail))?.text).toContain("How: email code");
   await p2.goto("/admin");
   await expect(p2.getByRole("heading", { name: "Membership admin" })).toBeVisible();
   await expect(p2.getByRole("link", { name: "Login activity" })).toHaveCount(0);
