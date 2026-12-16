@@ -37,8 +37,8 @@ test.beforeAll(() => {
       select household_id, 'Robin', 'Tester${run}', (current_date - interval '12 years')::date, null from lead
       returning id
     ), m as (
-      insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-      select current_club_year_id(), (select id from membership_types where code = 'F' and current_date between starts_on and ends_on), lead.id, lead.household_id, 'active', 25500
+      insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+      select (select id from membership_types where code = 'F' and current_date between starts_on and ends_on), lead.id, lead.household_id, 'active', 25500
         from lead returning id
     )
     insert into membership_people (membership_id, person_id)
@@ -350,8 +350,8 @@ test("the family's main contact renews for next year from Your details", async (
   await expect(page.getByRole("region", { name: "Your current membership" })).toContainText(/Laser 123456: £35\s*Paid/);
   await expect(page.getByRole("button", { name: "Renew", exact: true })).toHaveCount(0);
   expect(
-    sql(`select count(*) from memberships m join club_years cy on cy.id = m.club_year_id join people p on p.id = m.payer_person_id
-         where p.email = '${leadEmail}' and cy.label = '${next}' and m.status = 'active'`),
+    sql(`select count(*) from memberships m join membership_types t on t.id = m.membership_type_id join people p on p.id = m.payer_person_id
+         where p.email = '${leadEmail}' and extract(year from t.starts_on) = ${next} and m.status = 'active'`),
   ).toBe("1");
   expect(
     sql(`select r.method || ' ' || r.amount_pence || ' ' || count(tx.id)
@@ -378,8 +378,8 @@ test("a member whose membership has lapsed can still renew from Your details, at
     ), h as (insert into households (address_line1, postcode) values ('5 Old Quay', 'BB5 5OQ') returning id),
     p as (insert into people (household_id, first_name, last_name, date_of_birth, email)
           select id, 'Lena', 'Lapsed${run}', '1975-05-05', '${lenaEmail}' from h returning id, household_id),
-    m as (insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-          select ensure_club_year(2024), t.id, p.id, p.household_id, 'active', 18500 from t, p returning id, payer_person_id)
+    m as (insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+          select t.id, p.id, p.household_id, 'active', 18500 from t, p returning id, payer_person_id)
     insert into membership_people (membership_id, person_id) select id, payer_person_id from m;
   `);
   sql(`update households h set lead_person_id = p.id from people p where p.household_id = h.id and p.email = '${lenaEmail}'`);
@@ -532,11 +532,15 @@ test("an admin finds a member, edits them and views their medical details", asyn
   await page.getByRole("link", { name: "Any", exact: true }).click();
   await expect(page).not.toHaveURL(/renewal=/);
 
-  // Filter by membership status. Pat's membership this year has lapsed.
+  // Filter by membership status. Pat's membership ended 10 days ago, so it has lapsed.
   sql(`
-    with p as (insert into people (first_name, last_name, date_of_birth) values ('Pat', 'Tester${run}', '1960-03-03') returning id),
-    m as (insert into memberships (club_year_id, membership_type_id, payer_person_id, status, price_pence)
-          select current_club_year_id(), (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on), p.id, 'lapsed', 10000 from p
+    with t as (
+      insert into membership_types (starts_on, ends_on, code, name, category, cover, annual_price_pence, is_open, sort_order)
+      select current_date - 375, current_date - 10, 'P${run.slice(-5).toUpperCase()}', name, category, cover, annual_price_pence, false, sort_order
+        from membership_types where code = 'IS' limit 1 returning id
+    ), p as (insert into people (first_name, last_name, date_of_birth) values ('Pat', 'Tester${run}', '1960-03-03') returning id),
+    m as (insert into memberships (membership_type_id, payer_person_id, status, price_pence)
+          select t.id, p.id, 'active', 10000 from t, p
           returning id, payer_person_id)
     insert into membership_people (membership_id, person_id) select id, payer_person_id from m;
   `);
@@ -603,8 +607,8 @@ test("finance records a cheque for an Associate membership, which no longer need
   // Alex has asked for an Associate membership. It goes straight to awaiting payment.
   sql(`
     with m as (
-      insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-      select current_club_year_id(), (select id from membership_types where code = 'A' and current_date between starts_on and ends_on), p.id, p.household_id, 'awaiting_payment', 3000
+      insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+      select (select id from membership_types where code = 'A' and current_date between starts_on and ends_on), p.id, p.household_id, 'awaiting_payment', 3000
         from people p where p.email = 'alex-${run}@example.test' returning id, payer_person_id
     )
     insert into membership_people (membership_id, person_id) select id, payer_person_id from m;
@@ -958,7 +962,7 @@ test("an admin adds new members: joining a family, a new family paying cash, and
   expect(
     sql(`select count(*) from membership_people mp join people p on p.id = mp.person_id
           join memberships m on m.id = mp.membership_id join membership_types t on t.id = m.membership_type_id
-         where p.first_name = 'Charlie' and p.last_name = 'Tester${run}' and t.code = 'F' and m.club_year_id = current_club_year_id()`),
+         where p.first_name = 'Charlie' and p.last_name = 'Tester${run}' and t.code = 'F' and current_date between t.starts_on and t.ends_on`),
   ).toBe("1");
 
   // Nora starts a new family on Club Membership and pays cash. A missing postcode is explained first.
@@ -1344,7 +1348,7 @@ test("an admin renews a membership for a member", async ({ browser }) => {
   await expect(page.getByText("Membership added.")).toBeVisible();
   expect(
     sql(`select t.name || '|' || m.status || '|' || m.price_pence from memberships m join membership_types t on t.id = m.membership_type_id
-          join club_years cy on cy.id = m.club_year_id where m.payer_person_id = '${pat}' and cy.label = '${next}'`),
+          where m.payer_person_id = '${pat}' and extract(year from t.starts_on) = ${next}`),
   ).toBe("Individual Sailing|awaiting_payment|18500");
 });
 
@@ -1612,8 +1616,8 @@ test("an admin ticks members on the Members list, picks a reminder, previews, te
   for (const [first, email] of [["Rita", `'remind-${run}@example.test'`], ["Quinn", `'quota-${run}@example.test'`], ["Nell", "null"]]) {
     sql(`
       with p as (insert into people (first_name, last_name, date_of_birth, email) values ('${first}', 'Remind${run}', '1985-03-03', ${email}) returning id),
-      m as (insert into memberships (club_year_id, membership_type_id, payer_person_id, status, price_pence)
-            select current_club_year_id(), (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on), id, 'active', 18500 from p returning id, payer_person_id)
+      m as (insert into memberships (membership_type_id, payer_person_id, status, price_pence)
+            select (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on), id, 'active', 18500 from p returning id, payer_person_id)
       insert into membership_people (membership_id, person_id) select id, payer_person_id from m;
     `);
   }

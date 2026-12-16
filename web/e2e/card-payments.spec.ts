@@ -114,8 +114,8 @@ test.beforeAll(async () => {
     with h as (insert into households (address_line1, postcode) values ('2 Card St', 'BB10 2CC') returning id),
     p as (insert into people (household_id, first_name, last_name, date_of_birth, email)
           select id, 'Cara', 'Card${run}', '1985-03-03', '${memberEmail}' from h returning id, household_id),
-    m as (insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-          select current_club_year_id(), (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on),
+    m as (insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+          select (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on),
                  p.id, p.household_id, 'awaiting_payment', 18500 from p returning id)
     insert into membership_people (membership_id, person_id) select m.id, p.id from m, p;
   `);
@@ -214,8 +214,8 @@ test("a member pays by card on Stripe's page, leaves once, then pays and comes b
 test("Stripe's webhook records a payment even if the member never comes back, and refuses a bad signature", async () => {
   // A second membership waiting for payment, started by card and paid on Stripe, but the browser closed.
   sql(`
-    insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-    select current_club_year_id(), (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on),
+    insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+    select (select id from membership_types where code = 'IS' and current_date between starts_on and ends_on),
            p.id, p.household_id, 'awaiting_payment', 5000 from people p where p.email = '${memberEmail}';
   `);
   const receipt = sql(`

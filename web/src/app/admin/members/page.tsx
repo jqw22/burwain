@@ -55,7 +55,7 @@ type Summary = {
 };
 
 function summarise(ms: Membership[], today: string): Summary {
-  const live = ms.filter((m) => m.status !== "lapsed" && m.membership_types);
+  const live = ms.filter((m) => m.membership_types);
   const current = live.find((m) => m.membership_types!.starts_on <= today && m.membership_types!.ends_on >= today) ?? null;
   const later = live
     .filter((m) => m.membership_types!.starts_on > today)
@@ -113,7 +113,6 @@ function renewalOf(s: Summary, today: string, noticeDays: number): RenewalStatus
   if (s.status === "lapsed") {
     const late = -daysLeft; // days since the membership ended
     if (late > LAPSED_WINDOW_DAYS) return null;
-    // (Marked lapsed before its end date counts as Due too.)
     return late <= 30 ? "due" : late <= 60 ? "overdue30" : "overdue60";
   }
   if (s.status !== "active") return null;
@@ -351,7 +350,7 @@ export default async function MembersPage({ searchParams }: PageProps<"/admin/me
             <h2 className="font-medium text-slate-900">Status</h2>
             <ul className="mt-1 list-disc space-y-1 pl-5">
               <li><strong>Active</strong>: has a membership running today.</li>
-              <li><strong>Lapsed</strong>: had a membership, but it has ended (or was marked lapsed).</li>
+              <li><strong>Lapsed</strong>: had a membership, but it has ended.</li>
               <li><strong>Future (pending)</strong>: nothing running today, but a membership starts later.</li>
               <li><strong>No membership</strong>: on the list but never had a membership, e.g. a family member who isn&apos;t covered.</li>
             </ul>

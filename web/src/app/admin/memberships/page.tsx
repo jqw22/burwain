@@ -6,7 +6,6 @@ import { meWithRole, pounds, ukDate } from "@/lib/me";
 import { recordPayment } from "./actions";
 import { ReconcileToggle } from "./reconcile-toggle";
 
-type Year = { id: string; label: string; starts_on: string };
 type Income = {
   id: string;
   paid_on: string;
@@ -79,9 +78,9 @@ export default async function IncomePage({ searchParams }: PageProps<"/admin/mem
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const order = params.order === "asc" ? "asc" : "desc";
 
-  const [{ data: incomeData }, { data: yearsData }] = await Promise.all([
+  const [{ data: incomeData }, { data: membershipsData }] = await Promise.all([
     supabase.rpc("member_income", { p_from: from, p_to: to }),
-    supabase.from("club_years").select("id, label, starts_on").order("starts_on"),
+    supabase.rpc("club_memberships"),
   ]);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (r: Income) => {
@@ -100,9 +99,7 @@ export default async function IncomePage({ searchParams }: PageProps<"/admin/mem
   const unreconciled = rows.filter((r) => !r.reconciled_at);
 
   // Awaiting payment, for every membership year.
-  const years = (yearsData ?? []) as Year[];
-  const lists = await Promise.all(years.map((y) => supabase.rpc("club_memberships", { p_club_year_id: y.id })));
-  const unpaid = lists.flatMap((l) => ((l.data ?? []) as Row[]).filter((r) => r.status === "awaiting_payment"));
+  const unpaid = ((membershipsData ?? []) as Row[]).filter((r) => r.status === "awaiting_payment");
 
   const saved = typeof params.saved === "string" ? SAVED[params.saved] : undefined;
   const error = typeof params.error === "string" ? ERRORS[params.error] : undefined;

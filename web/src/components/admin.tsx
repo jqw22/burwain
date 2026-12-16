@@ -110,7 +110,5 @@ export async function AdminNav({ current, heading = true }: { current: keyof typ
 export const STATUS_LABEL: Record<string, string> = {
   active: "Paid",
   awaiting_payment: "Awaiting payment",
-  pending_approval: "Awaiting approval",
-  lapsed: "Lapsed",
   cancelled: "Cancelled",
 };

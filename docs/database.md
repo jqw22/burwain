@@ -7,17 +7,17 @@ Supabase database design for the membership app. The spec is the
 
 | File | What it does |
 | --- | --- |
-| `../supabase/migrations/20261108000001_initial_schema.sql` | Tables: people, households, roles, medical records, qualifications, membership types, club years, memberships, boat storage, payments, finance ledger, email, change log |
+| `../supabase/migrations/20261108000001_initial_schema.sql` | Tables: people, households, roles, medical records, qualifications, membership types, memberships, boat storage, payments, finance ledger, email, change log |
 | `../supabase/migrations/20261108000002_security.sql` | Row-level security for member / finance / admin / superadmin, pricing and approval functions, payment-to-ledger automation, reporting views, change log triggers |
-| `../supabase/seed.sql` | The 11 membership types and prices, boat storage rates, club years 2026/27 and 2027/28, finance categories |
+| `../supabase/seed.sql` | The 11 membership types and prices, boat storage rates, finance categories |
 
-All money is stored in pence. The club year runs 1 March to the end of February.
+All money is stored in pence. Each membership type has its own start and end dates; a membership takes its dates from its type (there is no separate club years table). A membership's status is `awaiting_payment` (chosen, not yet paid), `active` (paid) or `cancelled`; whether it is current, future or lapsed is worked out from its type's dates.
 
 ## How it fits together
 
 - **people** each have their own record; adults get a login (`auth_user_id`). A **household** groups a family and has a lead contact.
 - **user_roles** gives extra powers: `finance`, `admin`, `superadmin`. Superadmin passes every role check.
-- **memberships** are one per type per club year, covering one or more people via **membership_people**. Members create them only through `start_membership(type, people, club year)`. It prices from today's date (`club_today()`): full price before the year starts or in March, then monthly pro rata. Members can buy for the current year, or for next year once renewals open 60 days before 1 March (`open_club_years()`). It checks age limits and household rules, requires an adult member before a junior, picks junior sibling pricing (J1, J2, J3) automatically, stops anyone holding the same type or two sailing memberships in a year, and puts Associate applications into `pending_approval`. `membership_quote()` shows prices, and `cancel_my_membership()` cancels an unpaid one.
+- **memberships** are one chosen membership type for a period, covering one or more people via **membership_people**. Members create them through renewals (`renew_my_membership`); admins add them for members. Pro rata applies only to brand-new people. It checks age limits and household rules, requires an adult member before a junior and picks junior sibling pricing (J1, J2, J3) automatically. `membership_quote()` shows prices, and `cancel_my_membership()` cancels an unpaid one.
 - **member_receipts** and **member_receipt_lines** (money received from members; renamed from payments/payment_lines) record what was paid for. When a payment is marked `paid`, the memberships/boat storage it covers become `active` and income lines (plus any Stripe/GoCardless fee as a cost) are posted to **transactions** automatically.
 - **medical_records** are visible to the member; admins read them only through `get_medical_record()`, which logs every view in **medical_access_log**.
 
@@ -30,7 +30,7 @@ Called from the app as RPCs, e.g. `supabase.rpc('member_directory')`.
 | `member_directory()` | any member | Name, phone, email of current adult members who haven't opted out |
 | `membership_history()` | member (own household), finance, admin | Each year's type, price, payment and linked income transaction |
 | `finance_member_status()` | finance, admin | Names, membership type and payment status (no personal details) |
-| `income_statement()` | finance, admin | Totals by club year, category and membership type |
+| `income_statement()` | finance, admin | Totals by calendar year, category and membership type |
 | `qualifications_expiring()` | admin | Qualifications expiring in the next 60 days |
 
 ## Spreadsheet import mapping
