@@ -38,7 +38,7 @@ async function runImport(_prev: ImportState, form: FormData): Promise<ImportStat
   const rows = JSON.parse(String(form.get("rows") ?? "[]")) as ImportRow[];
   const { data, error } = await supabase.rpc("import_members", {
     p_rows: rows,
-    p_club_year_id: String(form.get("club_year_id")),
+    p_year: Number(form.get("year")),
     p_mark_paid: form.get("mark_paid") === "on",
   });
   if (error) return { step: "upload", error: `The import didn't run, and nothing was changed: ${error.message}` };

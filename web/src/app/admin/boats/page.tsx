@@ -32,7 +32,7 @@ export default async function BoatsPage({ searchParams }: PageProps<"/admin/boat
     const boatClass = (s.boat_class ?? "").trim();
     const sail = (s.sail_number ?? "").trim().toUpperCase();
     const key = [s.household_id ?? s.person_id, boatClass.toLowerCase(), sail].join("|");
-    const paid = (s.status === "active" || s.status === "lapsed") && s.ends_on ? s.ends_on : null;
+    const paid = s.status === "active" && s.ends_on ? s.ends_on : null;
     const b = boats.get(key);
     if (!b) {
       const first = s.people?.first_name ?? "";

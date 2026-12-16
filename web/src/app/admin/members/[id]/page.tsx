@@ -32,7 +32,7 @@ type Household = {
   address_line4: string | null;
   postcode: string | null;
 };
-type History = { person_id: string; club_year: string; membership_type: string; status: string; price_pence: number; paid_on: string | null; method: string | null };
+type History = { person_id: string; year: string; membership_type: string; status: string; price_pence: number; paid_on: string | null; method: string | null };
 type Qual = { id: string; name: string; awarded_on: string | null; expires_on: string | null };
 type AdminBoat = {
   id: string;
@@ -258,7 +258,7 @@ export default async function AdminMemberPage({ params, searchParams }: PageProp
           <ul className="divide-y divide-slate-100">
             {myHistory.map((h, i) => (
               <li key={i} className="py-2">
-                <strong>{h.club_year}</strong> {h.membership_type}: {pounds(h.price_pence)},{" "}
+                <strong>{h.year}</strong> {h.membership_type}: {pounds(h.price_pence)},{" "}
                 {STATUS_LABEL[h.status] ?? h.status}
                 {h.paid_on && <span className="text-sm text-slate-600"> (paid {ukDate(h.paid_on)}{h.method ? ` by ${h.method.replace("_", " ")}` : ""})</span>}
               </li>

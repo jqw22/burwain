@@ -13,10 +13,10 @@ export default async function ImportPage() {
       </Card>
     );
   }
-  const [{ data: years }, { data: currentYearId }] = await Promise.all([
-    supabase.from("club_years").select("id, label").order("starts_on"),
-    supabase.rpc("current_club_year_id"),
-  ]);
+  // The years that membership types start in, to choose which types the member classes mean.
+  const { data: types } = await supabase.from("membership_types").select("starts_on");
+  const years = [...new Set((types ?? []).map((t: { starts_on: string }) => Number(t.starts_on.slice(0, 4))))].sort();
+  const thisYear = Number(new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" }).slice(0, 4));
 
   return (
     <div className="space-y-6">
@@ -26,7 +26,7 @@ export default async function ImportPage() {
         Uploading the same list again is safe: people already here are skipped (apart from filling in a blank first joined date).
       </p>
       <Card title="Spreadsheet">
-        <ImportForm years={years ?? []} currentYearId={(currentYearId as string | null) ?? null} />
+        <ImportForm years={years} currentYear={years.includes(thisYear) ? thisYear : (years[0] ?? null)} />
       </Card>
     </div>
   );

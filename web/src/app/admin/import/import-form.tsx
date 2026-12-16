@@ -4,11 +4,9 @@ import { useActionState } from "react";
 import { families, type ImportRow } from "@/lib/import";
 import { importAction, type ImportState } from "./actions";
 
-type Year = { id: string; label: string };
-
 const button = "rounded bg-sky-800 px-4 py-2 font-medium text-white hover:bg-sky-900 disabled:opacity-50";
 
-export function ImportForm({ years, currentYearId }: { years: Year[]; currentYearId: string | null }) {
+export function ImportForm({ years, currentYear }: { years: number[]; currentYear: number | null }) {
   const [state, action, pending] = useActionState<ImportState, FormData>(importAction, { step: "upload" });
 
   if (state.step === "done") {
@@ -71,10 +69,10 @@ export function ImportForm({ years, currentYearId }: { years: Year[]; currentYea
           <input type="hidden" name="rows" value={JSON.stringify(state.rows)} />
           <label className="block">
             <span className="text-sm font-medium">Use the membership types starting in</span>
-            <select name="club_year_id" defaultValue={currentYearId ?? years[0]?.id} className="mt-1 block rounded border border-slate-300 bg-white px-3 py-2">
+            <select name="year" defaultValue={currentYear ?? undefined} className="mt-1 block rounded border border-slate-300 bg-white px-3 py-2">
               {years.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.label}
+                <option key={y} value={y}>
+                  {y}
                 </option>
               ))}
             </select>

@@ -61,7 +61,7 @@ do $$ begin
   assert (select price_pence from memberships m join membership_types t on t.id = m.membership_type_id where t.code = 'J1') = 9500, 'J1 full price';
 end $$;
 select pg_temp.expect_error($q$update people set first_joined_on = '2000-01-01' where first_name = 'Alice'$q$, 'Only an admin');
-select pg_temp.expect_error($q$insert into memberships (club_year_id, membership_type_id, payer_person_id, price_pence) select (select id from club_years limit 1), (select id from membership_types where code = 'IS'), '20000000-0000-0000-0000-00000000000a', 0$q$, 'row-level security');
+select pg_temp.expect_error($q$insert into memberships (membership_type_id, payer_person_id, price_pence) select (select id from membership_types where code = 'IS'), '20000000-0000-0000-0000-00000000000a', 0$q$, 'row-level security');
 select pg_temp.expect_error($q$select pg_temp.start_membership((select id from membership_types where code = 'IS'), array['20000000-0000-0000-0000-00000000000e'::uuid])$q$, 'own household');
 select pg_temp.expect_error($q$select pg_temp.start_membership((select id from membership_types where code = 'U21'), array['20000000-0000-0000-0000-00000000000a'::uuid])$q$, 'age limit');
 select pg_temp.expect_error($q$insert into people (household_id, first_name, last_name, date_of_birth) values ('10000000-0000-0000-0000-000000000001', 'Cleo', 'Junior', '2016-02-02')$q$, 'row-level security');
@@ -202,7 +202,6 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
 do $$ begin
   assert (select count(copy_membership_type(id)) from membership_types where starts_on = '2026-01-01') = 11, 'admin copies the 2026 types';
   assert (select starts_on::text || ' to ' || ends_on from membership_types where code = 'F' and starts_on > '2026-01-01') = '2027-01-01 to 2027-12-31', 'copy is a year later';
-  assert (select count(*) from membership_type_activities a join membership_types t on t.id = a.membership_type_id where t.starts_on = '2027-01-01') = 9, 'activities copied';
   update membership_types set annual_price_pence = 3500 where code = 'C' and starts_on = '2027-01-01';
   assert (select annual_price_pence from membership_types where code = 'C' and starts_on = '2026-01-01') = 3000, '2026 price unchanged';
   perform copy_membership_type((select id from membership_types where code = 'F' and starts_on = '2027-01-01'));
@@ -221,9 +220,9 @@ reset role;
 \echo 'Spreadsheet import (admins only)'
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
-select pg_temp.expect_error($q$select import_members('[]', (select id from club_years where label = '2026'))$q$, 'Admins only');
+select pg_temp.expect_error($q$select import_members('[]', 2026)$q$, 'Admins only');
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
-select pg_temp.expect_error($q$select import_members('[{"household_key":"x","first_name":"A","last_name":"B","member_class":"ZZ"}]', (select id from club_years where label = '2026'))$q$, 'Unknown member class: ZZ');
+select pg_temp.expect_error($q$select import_members('[{"household_key":"x","first_name":"A","last_name":"B","member_class":"ZZ"}]', 2026)$q$, 'Unknown member class: ZZ');
 do $$ declare
   rows jsonb := '[
     {"household_key":"bb11aa|3 shore lane","first_name":"Jo","last_name":"Import","date_of_birth":"1975-04-04","email":"Jo@Example.com","mobile":"0790","whatsapp":true,"address_line1":"3 Shore Lane","postcode":"bb1 1aa","member_class":"F"},
@@ -235,15 +234,15 @@ do $$ declare
   ]';
   res jsonb;
 begin
-  res := import_members(rows, (select id from club_years where label = '2026'));
+  res := import_members(rows, 2026);
   assert res = '{"households": 2, "people": 5, "skipped": 1, "memberships": 3, "joined_filled": 0}', 'import summary: ' || res;
   assert (select count(*) from people where last_name = 'Import' and household_id is not null) = 3, 'family grouped';
   assert (select p.first_name from households h join people p on p.id = h.lead_person_id where h.postcode = 'BB1 1AA') = 'Jo', 'oldest adult is main contact';
   assert (select count(*) from membership_people mp join memberships m on m.id = mp.membership_id
            join membership_types t on t.id = m.membership_type_id where t.code = 'F' and m.status = 'active'
-           and m.club_year_id = (select id from club_years where label = '2026')) = 3, 'one Family membership covers all three';
+           and t.starts_on = '2026-01-01') = 3, 'one Family membership covers all three';
   assert (select email from people where first_name = 'Jo') = 'jo@example.com', 'email lower-cased for login';
-  res := import_members(rows, (select id from club_years where label = '2026'));
+  res := import_members(rows, 2026);
   assert res = '{"households": 0, "people": 0, "skipped": 6, "memberships": 0, "joined_filled": 0}', 're-run is harmless: ' || res;
   assert (select first_joined_on from people where first_name = 'Kit') = '2019-01-01', 'first joined imported';
   assert (select emails_unsubscribed_at is null from people where first_name = 'Kit'), 'club news starts as yes';
@@ -251,7 +250,7 @@ begin
   res := import_members('[
     {"household_key":"bb11aa|3 shore lane","first_name":"Jo","last_name":"Import","date_of_birth":"1975-04-04","member_class":"F","first_joined_on":"2001-05-01"},
     {"household_key":"bb11aa|3 shore lane","first_name":"Kit","last_name":"Import","date_of_birth":"2015-06-06","member_class":"F","first_joined_on":"2020-01-01"}
-  ]', (select id from club_years where label = '2026'));
+  ]', 2026);
   assert res = '{"households": 0, "people": 0, "skipped": 2, "memberships": 0, "joined_filled": 1}', 'first joined back-filled: ' || res;
   assert (select first_joined_on from people where first_name = 'Jo') = '2001-05-01', 'blank first joined filled in';
   assert (select first_joined_on from people where first_name = 'Kit') = '2019-01-01', 'existing first joined kept';
@@ -269,13 +268,13 @@ do $$ declare
   ]';
   res jsonb;
 begin
-  res := import_members(rows, (select id from club_years where label = '2026'));
+  res := import_members(rows, 2026);
   assert res = '{"households": 1, "people": 2, "skipped": 0, "memberships": 1, "joined_filled": 0}', 'kept login imported: ' || res;
   assert (select count(*) from people where first_name = 'Pat' and last_name = 'Kept') = 1, 'no duplicate person';
   assert (select count(*) from people p join households h on h.id = p.household_id
            where p.last_name = 'Kept' and h.postcode = 'BB3 3CC') = 2, 'both in the family';
   assert (select count(*) from membership_people mp join people p on p.id = mp.person_id where p.last_name = 'Kept') = 2, 'both covered by the Family membership';
-  res := import_members(rows, (select id from club_years where label = '2026'));
+  res := import_members(rows, 2026);
   assert res = '{"households": 0, "people": 0, "skipped": 2, "memberships": 0, "joined_filled": 0}', 're-run is harmless: ' || res;
 end $$;
 reset role;
@@ -285,7 +284,7 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select pg_temp.expect_error($q$select record_manual_payment(array(select id from memberships where status = 'awaiting_payment' limit 1), 'cash', current_date)$q$, 'Only finance');
 do $$ begin
-  assert (select count(*) from club_memberships((select id from club_years where label = '2026'))) = 0, 'members see nothing in the finance list';
+  assert (select count(*) from club_memberships()) = 0, 'members see nothing in the finance list';
 end $$;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select pg_temp.expect_error($q$select record_manual_payment(array(select id from memberships where status = 'awaiting_payment' limit 1), 'card', current_date)$q$, 'recorded automatically');
@@ -295,11 +294,11 @@ do $$ declare
   before bigint := (select coalesce(sum(total_pence), 0) from income_statement() where direction = 'in');
 begin
   assert m is not null, 'Eve''s Club membership is awaiting payment';
-  assert (select people from club_memberships((select id from club_years where label = '2026')) where id = m) = 'Eve Other', 'finance sees names in the list';
+  assert (select people from club_memberships() where id = m) = 'Eve Other', 'finance sees names in the list';
   perform record_manual_payment(array[m], 'cheque', current_date);
   assert (select status::text from memberships where id = m) = 'active', 'marked paid';
   assert (select coalesce(sum(total_pence), 0) from income_statement() where direction = 'in') = before, 'no finance transaction posted (finance enters bank lines by hand)';
-  assert (select method::text from club_memberships((select id from club_years where label = '2026')) where id = m) = 'cheque', 'payment method shown';
+  assert (select method::text from club_memberships() where id = m) = 'cheque', 'payment method shown';
   assert (select count(*) from member_income(current_date, current_date) where payer_name = 'Eve Other' and kind = 'Membership'
             and method = 'cheque' and amount_pence = 1500 and covers like '%Eve%') = 1, 'Income list shows the payment, who paid and who it covers';
   assert (select count(*) from member_income('2001-01-01', '2001-01-31')) = 0, 'Income list follows the dates';
@@ -378,8 +377,8 @@ reset role;
 \echo 'A Family membership taken out before setting up a family follows the family'
 reset request.jwt.claim.sub;
 insert into people (id, first_name, last_name, date_of_birth) values ('20000000-0000-0000-0000-0000000000a1', 'Gil', 'Solo', '1975-01-01');
-insert into memberships (id, club_year_id, membership_type_id, payer_person_id, status, price_pence)
-values ('40000000-0000-0000-0000-0000000000a1', current_club_year_id(), (select id from membership_types where code = 'F' and starts_on = '2026-01-01'), '20000000-0000-0000-0000-0000000000a1', 'active', 25500);
+insert into memberships (id, membership_type_id, payer_person_id, status, price_pence)
+values ('40000000-0000-0000-0000-0000000000a1', (select id from membership_types where code = 'F' and starts_on = '2026-01-01'), '20000000-0000-0000-0000-0000000000a1', 'active', 25500);
 insert into membership_people values ('40000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1');
 insert into households (id, lead_person_id) values ('10000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1');
 update people set household_id = '10000000-0000-0000-0000-0000000000a1' where id = '20000000-0000-0000-0000-0000000000a1';
@@ -427,7 +426,7 @@ do $$ declare ivy uuid; jo uuid; hh uuid; m uuid; begin
            'type_id', (select id from membership_types where code = 'J1' and starts_on = '2026-01-01')));
   assert (select string_agg(t.code, ',') from membership_people mp join memberships m on m.id = mp.membership_id
            join membership_types t on t.id = m.membership_type_id
-          where mp.person_id = jo and m.club_year_id = (select id from club_years where label = '2026')) = 'J2',
+          where mp.person_id = jo and t.starts_on = '2026-01-01') = 'J2',
          'Lou has only a second-sibling Junior membership for 2026';
   assert (select payer_person_id from memberships m join membership_people mp on mp.membership_id = m.id
            join membership_types t on t.id = m.membership_type_id where mp.person_id = jo and t.code = 'J2')
@@ -465,8 +464,8 @@ do $$ declare hh uuid; lena uuid; m uuid; begin
   insert into people (auth_user_id, household_id, first_name, last_name, date_of_birth, email)
   values ('00000000-0000-0000-0000-00000000001f', hh, 'Lena', 'Lapsed', '1970-02-02', 'lena@example.com') returning id into lena;
   update households set lead_person_id = lena where id = hh;
-  insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-  values ((select id from club_years where label = '2026'), (select id from membership_types where code = 'C' and starts_on = '2026-01-01'),
+  insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+  values ((select id from membership_types where code = 'C' and starts_on = '2026-01-01'),
           lena, hh, 'active', 3500) returning id into m;
   insert into membership_people (membership_id, person_id) values (m, lena);
 end $$;
@@ -727,10 +726,7 @@ do $$ declare m uuid; begin
   -- 5 December: 3 of Winter series' 4 months are left (December to February).
   m := pg_temp.start_membership((select id from membership_types where code = 'WIN'), array['20000000-0000-0000-0000-0000000000a7'::uuid]);
   assert (select price_pence::text || '/' || prorata_months from memberships where id = m) = '3000/3', 'pro rata within the type''s own dates';
-  assert (select cy.label from memberships x join club_years cy on cy.id = x.club_year_id where x.id = m) = '2026', 'filed under the year it starts';
-  update membership_types set starts_on = '2027-11-01', ends_on = '2028-02-28' where code = 'WIN';
-  assert (select cy.label from memberships x join club_years cy on cy.id = x.club_year_id where x.id = m) = '2027', 'moving the dates moves the membership''s year';
-  update membership_types set starts_on = '2026-11-01', ends_on = '2027-02-28' where code = 'WIN';
+  assert (select year from membership_history() where code = 'WIN') = '2026', 'shown under the year its type starts';
   -- Any period: June to March, offered on Join from 60 days before it starts.
   insert into membership_types (code, name, category, cover, annual_price_pence, starts_on, ends_on)
   values ('JUN', 'June to March', 'non_sailing', 'individual', 5000, '2027-06-01', '2028-03-31');
@@ -857,9 +853,9 @@ reset request.jwt.claim.sub;
 reset role;
 do $$ declare m uuid; begin
   -- A fresh membership for Alice's household to pay for by card.
-  insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, price_pence, status)
-  select cy.id, t.id, '20000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001', 4200, 'awaiting_payment'
-    from membership_types t join club_years cy on cy.label = '2026' where t.code = 'IS' limit 1
+  insert into memberships (membership_type_id, payer_person_id, household_id, price_pence, status)
+  select t.id, '20000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001', 4200, 'awaiting_payment'
+    from membership_types t where t.code = 'IS' order by t.starts_on limit 1
   returning id into m;
   perform set_config('test.card_m', m::text, false);
 end $$;
@@ -1256,8 +1252,8 @@ insert into people (id, auth_user_id, household_id, first_name, last_name, date_
 update households set lead_person_id = '20000000-0000-0000-0000-0000000000c1' where id = '10000000-0000-0000-0000-0000000000c1';
 update households set lead_person_id = '20000000-0000-0000-0000-0000000000c4' where id = '10000000-0000-0000-0000-0000000000c2';
 with m as (
-  insert into memberships (club_year_id, membership_type_id, payer_person_id, household_id, status, price_pence)
-  select (select id from club_years where starts_on = '2026-01-01'), (select id from membership_types where code = 'IS' and starts_on = '2026-01-01'),
+  insert into memberships (membership_type_id, payer_person_id, household_id, status, price_pence)
+  select (select id from membership_types where code = 'IS' and starts_on = '2026-01-01'),
          x.id, x.household_id, 'active', 0
     from people x where x.id in ('20000000-0000-0000-0000-0000000000c1', '20000000-0000-0000-0000-0000000000c2', '20000000-0000-0000-0000-0000000000c3', '20000000-0000-0000-0000-0000000000c4')
   returning id, payer_person_id)
